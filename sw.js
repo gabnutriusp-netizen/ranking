@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para ele abrir rápido e funcionar como app instalado.
-const CACHE = 'gs-ranking-v1';
+const CACHE = 'gs-ranking-v2';
 const FILES = ['./', './index.html', './firebase-config.js', './manifest.json',
   './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 

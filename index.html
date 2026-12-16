@@ -162,6 +162,13 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px;text-al
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
+<script>
+// Aviso para celulares muito antigos, que não conseguem rodar o app (escrito do jeito antigo de propósito)
+setTimeout(function () {
+  var m = document.getElementById('app');
+  if (m && m.textContent.indexOf('Carregando') > -1) m.innerHTML = '<div class="empty">O app não abriu neste navegador.<br>Atualize o Chrome ou o Safari, ou abra o link em outro navegador.<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>';
+}, 25000);
+</script>
 <script src="firebase-config.js"></script>
 <script>
 {
@@ -204,22 +211,27 @@ const Store = {
   async init() {
     const cfg = window.FIREBASE_CONFIG;
     if (cfg && cfg.apiKey) {
+      // Online: nunca cai no modo demonstração. Se falhar, mostra o aviso com botão para tentar de novo.
+      const fail = msg => { $('#app').innerHTML = '<div class="empty">' + msg + '<br><br><button class="btn" onclick="location.reload()">Tentar de novo</button></div>'; };
+      const NET = 'Não foi possível carregar os campeonatos.<br>Confira a internet. Se abriu o link pelo Instagram ou WhatsApp, toque nos 3 pontinhos e escolha “Abrir no navegador” (Chrome ou Safari).';
       try {
         const v = 'https://www.gstatic.com/firebasejs/10.12.2/';
         await loadScript(v + 'firebase-app-compat.js');
         await Promise.all([loadScript(v + 'firebase-auth-compat.js'), loadScript(v + 'firebase-firestore-compat.js')]);
         firebase.initializeApp(cfg);
-        this.fs = firebase.firestore(); this.auth = firebase.auth(); this.mode = 'online';
-        try { await this.fs.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
-        const timer = setTimeout(() => { if (!state.loaded) { $('#app').innerHTML = '<div class="empty">Não foi possível carregar os dados. Confira sua internet e abra de novo.</div>'; } }, 12000);
-        this.fs.collection('torneios').onSnapshot(s => {
-          const o = {}; s.forEach(d => o[d.id] = { ...d.data(), id: d.id });
-          DB.tournaments = o; state.loaded = true; clearTimeout(timer); render();
-        }, e => { clearTimeout(timer); $('#app').innerHTML = '<div class="empty">Erro ao ler os dados: ' + esc(e.message) + '</div>'; });
-        this.fs.doc('config/geral').onSnapshot(d => { DB.settings = d.exists ? d.data() : null; render(); });
-        this.auth.onAuthStateChanged(u => { state.admin = !!u; render(); });
-        return;
-      } catch (e) { console.error(e); toast('Falha ao conectar ao Firebase; usando modo demonstração'); }
+        this.fs = firebase.firestore();
+        try { this.fs.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (e) {}
+        this.auth = firebase.auth(); this.mode = 'online';
+      } catch (e) { console.error(e); return fail(NET); }
+      const timer = setTimeout(() => { if (!state.loaded) fail(NET); }, 15000);
+      this.fs.collection('torneios').onSnapshot({ includeMetadataChanges: true }, s => {
+        if (s.metadata.fromCache && s.empty && !state.loaded) return; // ainda não falou com o servidor
+        const o = {}; s.forEach(d => o[d.id] = { ...d.data(), id: d.id });
+        DB.tournaments = o; state.loaded = true; clearTimeout(timer); render();
+      }, e => { clearTimeout(timer); fail('Erro ao ler os dados: ' + esc(e.message)); });
+      this.fs.doc('config/geral').onSnapshot(d => { DB.settings = d.exists ? d.data() : null; render(); }, () => {});
+      this.auth.onAuthStateChanged(u => { state.admin = !!u; render(); });
+      return;
     }
     this.mode = 'local';
     $('#demo').hidden = false;
