@@ -644,7 +644,7 @@ function viewT() {
     ${state.admin && !S4 ? sortAdmin : ''}
     ${state.admin && S4 ? `<div class="admin"><b>Ações</b>
       <button class="btn g sm" data-act="edit">Editar dados e inscritos</button>
-      ${(FUT ? (t.teams || []).length >= 3 : t.players.length >= 8 && t.players.length % 4 === 0) ? `<button class="btn g sm" data-act="draw">${t.groups?.length ? 'Sortear grupos de novo' : 'Sortear grupos'}</button>`
+      ${(FUT ? (t.teams || []).length >= 3 : t.players.length >= 8 && t.players.length % 4 === 0) ? `<button class="btn g sm" data-act="draw">${t.groups?.length ? 'Sortear grupos de novo' : 'Sortear grupos'}</button>${FUT ? '' : `<button class="btn g sm" data-act="manual">${t.groups?.length ? 'Mudar grupos à mão' : 'Montar grupos à mão'}</button>`}`
         : `<span class="hint">${FUT ? 'Para sortear: mínimo de 3 duplas' : 'Para sortear: nº de inscritos múltiplo de 4 (mín. 8)'}</span>`}
       ${t.groups?.length ? `<button class="btn g sm" data-act="ko">${t.ko ? 'Refazer mata-mata' : 'Gerar mata-mata'}</button>` : ''}
       ${t.ko ? `<button class="btn g sm" data-act="close">${t.status === 'encerrado' ? 'Reabrir' : 'Encerrar campeonato'}</button>` : ''}
@@ -949,11 +949,16 @@ function editTournament(t) {
     const format = fmtOf(fd.get('format')), FUT = format === 'futevolei';
     const lines = fd.get('players').split('\n').map(s => s.trim()).filter(Boolean);
     const seen = new Set(); const players = [], teams = [];
+    // nomes da nova lista (para saber se um nome só foi corrigido)
+    const newNames = new Set(lines.flatMap(l => { const m = l.match(/^(.*?)\s+(C1|C2)$/i), b = (m ? m[1] : l).trim(); return (FUT ? b.split('/') : [b]).map(s => norm(s)); }));
+    const total = FUT ? lines.length * 2 : lines.length, sameCount = total === t.players.length;
     const addP = name => {
       if (!name) throw new Error('Falta um nome na linha');
       if (seen.has(norm(name))) throw new Error('Nome repetido: ' + name);
       seen.add(norm(name));
-      const old = t.players.find(p => norm(p.name) === norm(name));
+      let old = t.players.find(p => norm(p.name) === norm(name));
+      // nome corrigido (mesma posição, nome antigo sumiu da lista): continua sendo o mesmo jogador, sem apagar os grupos
+      if (!old && sameCount) { const o = t.players[players.length]; if (o && !newNames.has(norm(o.name))) old = o; }
       const p = { id: old ? old.id : uid(), name, seed: '' }; players.push(p); return p;
     };
     for (const l of lines) {
@@ -973,12 +978,19 @@ function editTournament(t) {
     if (FUT) nt.teams = teams; else delete nt.teams;
     const changedFormat = format !== fmtOf(t.format);
     if (format === 'super4') nt.noPrata = fd.get('prata') === 'nao'; else delete nt.noPrata;
-    if (changedFormat || (!sameSet && t.groups?.length && format !== 'sortudo')) { nt.groups = []; nt.ko = null; nt.rounds = []; nt.status = 'inscricoes'; }
+    const wipes = changedFormat || (!sameSet && t.groups?.length && format !== 'sortudo');
+    if (wipes) { nt.groups = []; nt.ko = null; nt.rounds = []; nt.status = 'inscricoes'; }
     // mudou Ouro/Prata depois do mata-mata gerado: volta para os grupos para gerar de novo
     else if (format === 'super4' && t.ko && !!nt.noPrata !== !!t.noPrata) { nt.ko = null; nt.status = 'grupos'; }
-    Store.saveT(nt);
-    if (isNew) go('t-' + nt.id);
-    toast('Campeonato salvo');
+    const save = () => { Store.saveT(nt); if (isNew) go('t-' + nt.id); toast('Campeonato salvo'); };
+    // antes de apagar grupos/rodadas já sorteados, pergunta
+    if (wipes && !isNew && (t.groups?.length || t.ko || t.rounds?.length)) {
+      dlg.close();
+      setTimeout(() => ask((changedFormat ? 'Você trocou o formato do campeonato.' : 'A lista de inscritos mudou (entrou ou saiu gente).')
+        + ' Para salvar, os grupos já sorteados e os placares serão apagados e você sorteia de novo. Continuar?', save, 'Apagar e salvar'), 0);
+      return false;
+    }
+    save();
   });
   const ta = dlg.querySelector('textarea'), pc = $('#pcount'), fsel = dlg.querySelector('[name=format]'), csel = dlg.querySelector('[name=category]'), sets = dlg.querySelector('[name=sets]');
   let lastFut = null;
@@ -1021,6 +1033,37 @@ function editSettings() {
     Store.saveSettings(s); toast('Pontuação salva');
   });
 }
+// Montar (ou mudar) os grupos do Super 4 escolhendo os 4 jogadores de cada grupo
+function manualGroups(t) {
+  const n = t.players.length / 4;
+  const cur = t.groups?.length === n ? t.groups.map(g => g.p.slice()) : Array.from({ length: n }, (_, i) => t.players.slice(i * 4, i * 4 + 4).map(p => p.id));
+  const opts = t.players.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const sel = (gi, k, id) => `<select name="g${gi}-${k}" class="mg-sel">${opts.map(p => `<option value="${esc(p.id)}" ${p.id === id ? 'selected' : ''}>${esc(p.name)}${p.seed ? ' (' + esc(p.seed) + ')' : ''}</option>`).join('')}</select>`;
+  modal(`<h2>${t.groups?.length ? 'Mudar grupos à mão' : 'Montar grupos à mão'}</h2>
+    <p class="hint">Escolha os 4 jogadores de cada grupo. Cada jogador só pode estar em um grupo (os repetidos ficam em vermelho).${t.groups?.length ? ' Grupos que você não mexer continuam com os placares; os que mudarem começam do zero.' : ''}</p>
+    ${cur.map((p, gi) => `<b>Grupo ${String(gi + 1).padStart(2, '0')}</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:6px 0 14px">${p.map((id, k) => sel(gi, k, id)).join('')}</div>`).join('')}
+    <p class="hint" id="mg-info"></p>`, () => {
+    const groups = cur.map((_, gi) => [0, 1, 2, 3].map(k => dlg.querySelector(`[name="g${gi}-${k}"]`).value));
+    const all = groups.flat(), dup = all.find((id, i) => all.indexOf(id) !== i);
+    if (dup) throw new Error(pname(t, dup) + ' está em mais de um grupo');
+    const nt = structuredClone(t);
+    const sameKey = p => p.slice().sort().join('|');
+    nt.groups = groups.map((p, gi) => {
+      const old = (t.groups || [])[gi];
+      if (old && sameKey(old.p) === sameKey(p)) return old; // grupo igual: mantém placares
+      return { name: 'Grupo ' + String(gi + 1).padStart(2, '0'), court: old ? old.court : 'Quadra ' + (gi + 1), p, g: GROUP_GAMES.map(([a, b]) => ({ a, b, sa: null, sb: null })) };
+    });
+    const changed = nt.groups.some((g, gi) => g !== (t.groups || [])[gi]);
+    if (changed) { nt.ko = null; nt.status = 'grupos'; }
+    state.tab = 'grupos'; Store.saveT(nt); toast(changed ? 'Grupos salvos' : 'Nada mudou');
+  });
+  const mark = () => {
+    const s = [...dlg.querySelectorAll('.mg-sel')], vals = s.map(x => x.value);
+    let d = 0; s.forEach(x => { const rep = vals.filter(v => v === x.value).length > 1; x.style.borderColor = rep ? 'var(--red)' : ''; if (rep) d++; });
+    $('#mg-info').textContent = d ? 'Há jogadores repetidos: troque os que estão em vermelho.' : 'Tudo certo: cada jogador está em um grupo.';
+  };
+  dlg.querySelectorAll('.mg-sel').forEach(x => x.onchange = mark); mark();
+}
 function backup() {
   modal(`<h2>Backup</h2><p class="hint">Baixe uma cópia de todos os campeonatos, ou carregue uma cópia (por exemplo, para levar os dados do modo demonstração para o online).</p>
     <button type="button" class="btn g" id="b-down">Baixar backup (.json)</button>
@@ -1062,6 +1105,10 @@ function act(a) {
   if (a === 'settings') return editSettings();
   if (a === 'backup') return backup();
   if (a === 'logout') { Store.logout(); return toast('Você saiu'); }
+  if (a === 'manual') {
+    const hasKo = t.ko && Object.values(t.ko).some(k => Object.keys(k.scores || {}).length);
+    return hasKo ? ask('O mata-mata já tem placares. Se algum grupo mudar, o mata-mata será apagado. Continuar?', () => setTimeout(() => manualGroups(t), 0), 'Continuar') : manualGroups(t);
+  }
   if (a === 'draw') {
     const go2 = () => { const nt = structuredClone(t); isFut(nt) ? drawFutGroups(nt) : drawGroups(nt); state.tab = 'grupos'; Store.saveT(nt); toast('Grupos sorteados'); };
     return t.groups?.length ? ask('Sortear de novo? Os placares dos grupos e o mata-mata serão apagados.', go2, 'Sortear') : go2();
