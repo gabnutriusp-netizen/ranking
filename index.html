@@ -1100,7 +1100,7 @@ function route() {
   clearInterval(state.tvTimer);
   if (h === 'tv' || h.startsWith('tv-')) {
     state.view = 'tv'; state.tvId = h.startsWith('tv-') ? h.slice(3) : null; state.tvSlide = 0;
-    state.tvTimer = setInterval(() => { state.tvSlide++; render(); }, 12000);
+    state.tvTimer = setInterval(() => { state.tvSlide++; render(); }, 5000);
   }
   else if (h === 'ranking') state.view = 'ranking';
   else if (h.startsWith('t-')) {
