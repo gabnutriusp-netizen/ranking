@@ -157,6 +157,14 @@ body.tv main{max-width:none;padding:2vh 2.5vw}
 .tvbody{flex:1}
 .tvgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1em}
 .tvgrid.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tvgrid.g1{grid-template-columns:minmax(0,60em);justify-content:center}
+.tvpod{padding:1.2em 1.6em;display:grid;gap:.8em;align-content:start}
+.tvcard.tvpod h3{font-size:2em;justify-content:flex-start;align-items:center;gap:.4em}
+.tvpl{display:flex;gap:1em;align-items:baseline;font-size:1.6em}
+.tvpl span{color:var(--mute);font-size:.7em;min-width:5.5em;text-transform:uppercase;letter-spacing:.05em}
+.tvpl b{font-family:"Barlow Condensed";font-size:1.25em}
+.tvpl small{color:var(--mute);font-family:Barlow;font-size:.6em;font-weight:500}
+.tvpl.p1 b{color:var(--gold);font-size:1.6em}.tvpl.p2 b{color:var(--silver)}.tvpl.p3 b{color:#cd7f45}
 .tvcard{background:var(--card);border:1px solid var(--line);border-radius:.6em;padding:.7em 1em}
 .tvcard h3{font-size:1.45em;margin-bottom:.25em;display:flex;justify-content:space-between;gap:.5em}
 .tvcard h3 small{font-family:Barlow;font-size:.6em;color:var(--red);font-weight:700}
@@ -635,25 +643,39 @@ function tvSortTable(t, page) {
     ${page.map(({ r, i }) => `<tr class="${i < 3 ? 'top p' + (i + 1) : ''}"><td class="pos">${i + 1}º</td><td>${esc(pname(t, r.id))}</td><td class="big">${r.pts}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td><td>${r.v}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
+// Tela de resultado final: campeões em destaque
+function tvFinal(t) {
+  const box = (title, cls, items) => `<div class="tvcard tvpod"><h3><span class="medal ${cls}"></span>${title}</h3>${items.map(([l, n, c]) => `<div class="tvpl ${c || ''}"><span>${l}</span><b>${n}</b></div>`).join('')}</div>`;
+  if (isSort(t)) {
+    const tb = sortudoTable(t).slice(0, 3);
+    return `<div class="tvgrid g1">${box('Pódio', 'mg', tb.map((r, i) => [['Campeão', 'Vice', '3º lugar'][i], `${esc(pname(t, r.id))} <small>${r.pts} games</small>`, 'p' + (i + 1)]))}</div>`;
+  }
+  const boxes = ['ouro', 'prata'].map(ch => {
+    const f = finalOf(t, ch); if (!f) return '';
+    return box('Chave ' + (ch === 'ouro' ? 'Ouro' : 'Prata'), ch === 'ouro' ? 'mg' : 'ms', [['Campeões', esc(duplaName(t, f.win)), 'p1'], ['Vice', esc(duplaName(t, f.lose)), 'p2']]);
+  }).join('');
+  return boxes ? `<div class="tvgrid">${boxes}</div>` : '';
+}
 function tvSlides(t) {
-  const S = [], add = (sub, html) => S.push({ t, sub, html });
+  const S = [], add = (sub, html) => html && S.push({ t, sub, html });
   if (isSort(t)) {
     const rs = t.rounds || [];
     if (!rs.length) return add('Inscritos', tvPlayers(t)), S;
-    const ri = rs.length - 1, rd = rs[ri];
-    chunk(rd.games || [], 6).forEach((g, k) => add(`Rodada ${ri + 1} de ${t.nRounds || 5}`, tvGames(t, g, k === 0 ? rd.bye : [])));
+    if (t.status === 'encerrado') add('Resultado final', tvFinal(t));
+    else { const ri = rs.length - 1, rd = rs[ri]; chunk(rd.games || [], 6).forEach((g, k) => add(`Rodada ${ri + 1} de ${t.nRounds || 5}`, tvGames(t, g, k === 0 ? rd.bye : []))); }
     chunk(sortudoTable(t).map((r, i) => ({ r, i })), 10).forEach(p => add('Classificação', tvSortTable(t, p)));
     return S;
   }
   if (!t.groups?.length) return add('Inscritos', tvPlayers(t)), S;
-  if (!t.ko) chunk(t.groups.map((g, gi) => ({ g, gi })), 4).forEach(p => add('Fase de grupos', tvGroups(t, p)));
-  else ['ouro', 'prata'].forEach(ch => { if (t.ko[ch]?.duplas?.length >= 2) add('Chave ' + (ch === 'ouro' ? 'Ouro' : 'Prata'), tabMata({ ...t, ko: { [ch]: t.ko[ch] } })); });
+  if (t.status === 'encerrado') add('Resultado final', tvFinal(t));
+  if (t.ko) ['ouro', 'prata'].forEach(ch => { if (t.ko[ch]?.duplas?.length >= 2) add('Chave ' + (ch === 'ouro' ? 'Ouro' : 'Prata'), tabMata({ ...t, ko: { [ch]: t.ko[ch] } })); });
+  chunk(t.groups.map((g, gi) => ({ g, gi })), 4).forEach(p => add('Fase de grupos', tvGroups(t, p)));
   return S;
 }
 function viewTV() {
   let ts;
   if (state.tvId) ts = [DB.tournaments[state.tvId]].filter(Boolean);
-  else { const all = sortedT(), live = all.filter(t => t.status !== 'encerrado'); ts = live.length ? live : all.slice(0, 1); }
+  else ts = sortedT().filter(t => t.status !== 'encerrado');
   const adm = state.admin; state.admin = false;
   let slides; try { slides = ts.flatMap(tvSlides); } finally { state.admin = adm; }
   const ctl = `<div class="tvctl"><button class="btn g sm" data-act="fs">Tela cheia</button><button class="btn g sm" data-go="${state.tvId ? 't-' + esc(state.tvId) : ''}">Sair</button></div>`;
