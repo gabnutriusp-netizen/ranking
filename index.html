@@ -193,7 +193,13 @@ const DEFAULT_SETTINGS = {
   }
 };
 const STAGES = [['campeao','Campeão'],['vice','Vice'],['semi','Semifinal'],['quartas','Quartas'],['oitavas','Oitavas']];
-const STATUS = { inscricoes: 'Inscrições', grupos: 'Fase de grupos', mata: 'Mata-mata', encerrado: 'Encerrado' };
+const STATUS = { inscricoes: 'Inscrições', grupos: 'Fase de grupos', mata: 'Mata-mata', rodadas: 'Rodadas', encerrado: 'Encerrado' };
+const isSort = t => t.format === 'sortudo';
+const fmtLabel = t => isSort(t) ? 'Sortudo' : 'Super 4';
+const BYE_PTS = 3; // games que ganha quem fica de fora na rodada do Sortudo
+const defaultTab = t => !t ? 'inscritos' : isSort(t)
+  ? ({ rodadas: 'rodadas', encerrado: 'classificacao' }[t.status] || 'inscritos')
+  : ({ grupos: 'grupos', mata: 'mata', encerrado: 'resultados' }[t.status] || 'inscritos');
 
 /* ============ estado ============ */
 const state = { view: 'home', tid: null, tab: 'inscritos', month: 'todos', rankCat: null, rankType: 'geral', q: '', admin: false, open: new Set(), loaded: false };
@@ -377,10 +383,66 @@ function finalOf(t, chave) {
 }
 const duplaName = (t, d) => d ? pname(t, d.a) + (d.b ? ' e ' + pname(t, d.b) : '') : '—';
 
+/* ============ Sortudo: duplas sorteadas a cada rodada ============ */
+const scored = m => m.sa != null && m.sb != null && m.sa !== '' && m.sb !== '';
+// Classificação: soma dos games feitos (+3 por rodada de fora). Desempate: saldo de games, vitórias, nome.
+function sortudoTable(t) {
+  const rows = {};
+  t.players.forEach(p => rows[p.id] = { id: p.id, pts: 0, j: 0, v: 0, sg: 0, folgas: 0, r: [], f: [] });
+  (t.rounds || []).forEach((rd, ri) => {
+    (rd.games || []).forEach(m => {
+      if (!scored(m)) return;
+      [[m.a, +m.sa, +m.sb], [m.b, +m.sb, +m.sa]].forEach(([pair, f, c]) => pair.forEach(id => {
+        const r = rows[id]; if (!r) return;
+        r.pts += f; r.j++; r.sg += f - c; if (f > c) r.v++; r.r[ri] = f;
+      }));
+    });
+    (rd.bye || []).forEach(id => { const r = rows[id]; if (!r) return; r.pts += BYE_PTS; r.folgas++; r.r[ri] = BYE_PTS; r.f[ri] = true; });
+  });
+  return Object.values(rows).sort((x, y) => y.pts - x.pts || y.sg - x.sg || y.v - x.v || pname(t, x.id).localeCompare(pname(t, y.id)));
+}
+// Sorteia a próxima rodada: quem saiu menos vezes fica de fora; evita repetir parceiro (e, se der, adversário).
+function drawRound(t) {
+  const ids = t.players.map(p => p.id), nb = ids.length % 4;
+  const key = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+  const byes = {}, partner = {}, opp = {};
+  ids.forEach(id => byes[id] = 0);
+  (t.rounds || []).forEach(rd => {
+    (rd.bye || []).forEach(id => byes[id] = (byes[id] || 0) + 1);
+    (rd.games || []).forEach(m => {
+      [m.a, m.b].forEach(p => partner[key(p[0], p[1])] = (partner[key(p[0], p[1])] || 0) + 1);
+      m.a.forEach(x => m.b.forEach(y => opp[key(x, y)] = (opp[key(x, y)] || 0) + 1));
+    });
+  });
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  let best = null, bestCost = Infinity;
+  for (let k = 0; k < 600 && bestCost > 0; k++) {
+    const order = shuffle(ids).sort((a, b) => byes[a] - byes[b]);
+    const bye = order.slice(0, nb), play = shuffle(order.slice(nb));
+    let cost = 0; const games = [];
+    for (let i = 0; i + 3 < play.length; i += 4) {
+      const a = [play[i], play[i + 1]], b = [play[i + 2], play[i + 3]];
+      cost += 100 * ((partner[key(a[0], a[1])] || 0) + (partner[key(b[0], b[1])] || 0));
+      a.forEach(x => b.forEach(y => cost += opp[key(x, y)] || 0));
+      games.push({ a, b, sa: null, sb: null, court: 'Quadra ' + (games.length + 1) });
+    }
+    if (cost < bestCost) { best = { games, bye }; bestCost = cost; }
+  }
+  t.rounds = [...(t.rounds || []), best];
+  t.status = 'rodadas';
+}
+// Posição final do Sortudo → fase equivalente na tabela de pontos (Ouro)
+const sortStage = i => i === 0 ? 'campeao' : i === 1 ? 'vice' : i < 4 ? 'semi' : i < 8 ? 'quartas' : i < 16 ? 'oitavas' : null;
+
 // Pontos de cada jogador num campeonato
 function pointsOf(t) {
   const S = settings(), res = {};
-  t.players.forEach(p => res[p.id] = { ouro: 0, prata: 0, part: S.part, st: null, chave: null });
+  t.players.forEach(p => res[p.id] = { ouro: 0, prata: 0, sort: 0, part: S.part, st: null, chave: null });
+  if (isSort(t)) {
+    sortudoTable(t).forEach((r, i) => { const x = res[r.id]; if (!x) return; const st = sortStage(i); x.sort = st ? (S.pts.ouro[st] || 0) : 0; x.st = st; x.chave = 'sortudo'; x.pos = i + 1; });
+    Object.values(res).forEach(r => r.total = r.sort + r.part);
+    return res;
+  }
   ['ouro', 'prata'].forEach(ch => {
     const k = t.ko && t.ko[ch]; if (!k) return;
     const { out } = placements(k);
@@ -425,7 +487,7 @@ function viewHome() {
   const list = all.filter(t => state.month === 'todos' || (t.date || '').startsWith(state.month));
   const live = list.filter(t => t.status !== 'encerrado'), done = list.filter(t => t.status === 'encerrado');
   const sec = (title, arr) => arr.length ? `<div class="sec">${title} <span class="cnt">${arr.length}</span></div><div class="grid">${arr.map(card).join('')}</div>` : '';
-  return `<div class="hero"><div><h1>Campeonatos</h1><p class="sub">Super 4 · Beach Tennis</p></div>
+  return `<div class="hero"><div><h1>Campeonatos</h1><p class="sub">Super 4 · Sortudo · Beach Tennis</p></div>
     <div class="row">${state.admin ? '<button class="btn" data-act="new">+ Novo campeonato</button>' : ''}
     <select id="f-month" aria-label="Mês"><option value="todos">Todos os meses</option>${months.map(m => `<option value="${m}" ${m === state.month ? 'selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></div></div>
     ${list.length ? sec('Em andamento', live) + sec('Encerrados', done) : `<div class="empty">Nenhum campeonato ainda.${state.admin ? '<br><br><button class="btn" data-act="new">Criar o primeiro</button>' : ''}</div>`}
@@ -433,11 +495,16 @@ function viewHome() {
 }
 function card(t) {
   const o = finalOf(t, 'ouro'), p = finalOf(t, 'prata');
-  const st = t.status === 'encerrado' ? '<span class="tag ok">Encerrado</span>' : `<span class="tag live">${STATUS[t.status] || ''}</span>`;
-  return `<article class="card"><div class="tags">${st}<span class="tag s4">Super 4</span></div>
+  const st = t.status === 'encerrado' ? '<span class="tag ok">Encerrado</span>' : `<span class="tag live">${STATUS[t.status] || ''}${isSort(t) && t.rounds?.length ? ' ' + t.rounds.length + '/' + (t.nRounds || 5) : ''}</span>`;
+  let champ = '';
+  if (isSort(t) && t.status === 'encerrado') {
+    const tb = sortudoTable(t);
+    champ = `<div class="champ">${tb.slice(0, 2).map((r, i) => `<div><span class="medal ${i ? 'ms' : 'mg'}"></span><b>${i + 1}º:</b> ${esc(pname(t, r.id))} · ${r.pts} games</div>`).join('')}</div>`;
+  } else if (o || p) champ = `<div class="champ">${o ? `<div><span class="medal mg"></span><b>Ouro:</b> ${esc(duplaName(t, o.win))}</div>` : ''}${p ? `<div><span class="medal ms"></span><b>Prata:</b> ${esc(duplaName(t, p.win))}</div>` : ''}</div>`;
+  return `<article class="card"><div class="tags">${st}<span class="tag s4">${fmtLabel(t)}</span></div>
     <h3>${esc(t.name)}</h3>
     <div class="meta"><span>${esc(t.category)}</span><span>${fmtDate(t.date)}</span><span>${t.players.length} jogadores</span><span>${esc(t.sets || '')}</span></div>
-    ${o || p ? `<div class="champ">${o ? `<div><span class="medal mg"></span><b>Ouro:</b> ${esc(duplaName(t, o.win))}</div>` : ''}${p ? `<div><span class="medal ms"></span><b>Prata:</b> ${esc(duplaName(t, p.win))}</div>` : ''}</div>` : ''}
+    ${champ}
     <button class="link" data-open="${esc(t.id)}">${t.status === 'encerrado' ? 'Ver pontuação' : 'Acompanhar'} →</button></article>`;
 }
 function adminBar() {
@@ -447,19 +514,61 @@ function adminBar() {
 function viewT() {
   const t = getT();
   if (!t) return '<div class="empty">Campeonato não encontrado. <button class="link" data-go="">Voltar</button></div>';
-  const tabs = [['inscritos', 'Inscritos', t.players.length], ['grupos', 'Grupos'], ['mata', 'Mata-mata'], ['resultados', 'Resultados']];
-  const body = { inscritos: tabInscritos, grupos: tabGrupos, mata: tabMata, resultados: tabResultados }[state.tab](t);
+  const S4 = !isSort(t), nR = t.nRounds || 5, rs = t.rounds || [];
+  const tabs = S4 ? [['inscritos', 'Inscritos', t.players.length], ['grupos', 'Grupos'], ['mata', 'Mata-mata'], ['resultados', 'Resultados']]
+    : [['inscritos', 'Inscritos', t.players.length], ['rodadas', 'Rodadas', rs.length + '/' + nR], ['classificacao', 'Classificação']];
+  const views = { inscritos: tabInscritos, grupos: tabGrupos, mata: tabMata, resultados: tabResultados, rodadas: tabRodadas, classificacao: tabClass };
+  if (!tabs.some(x => x[0] === state.tab)) state.tab = defaultTab(t);
+  const body = views[state.tab](t);
+  const last = rs[rs.length - 1], lastEmpty = last && !(last.games || []).some(scored);
+  const sortAdmin = `<div class="admin"><b>Ações</b>
+      <button class="btn g sm" data-act="edit">Editar dados e inscritos</button>
+      ${t.players.length < 4 ? '<span class="hint">Mínimo de 4 jogadores para sortear</span>'
+        : rs.length < nR && t.status !== 'encerrado' ? `<button class="btn sm" data-act="round">Sortear rodada ${rs.length + 1}</button>` : ''}
+      ${lastEmpty && t.status !== 'encerrado' ? `<button class="btn g sm" data-act="reround">Sortear rodada ${rs.length} de novo</button>` : ''}
+      ${rs.length ? `<button class="btn g sm" data-act="close">${t.status === 'encerrado' ? 'Reabrir' : 'Encerrar campeonato'}</button>` : ''}
+      <button class="btn danger sm" data-act="del">Excluir</button></div>`;
   return `<button class="link" data-go="">← Voltar</button>
     <div class="hero" style="margin-bottom:0"><div><h1 style="font-size:clamp(28px,5vw,40px)">${esc(t.name)}</h1>
-    <p class="sub">${esc(t.category)} · ${fmtDate(t.date)} · Super 4 (Ouro e Prata) · ${esc(t.sets || '')} · <b>${STATUS[t.status] || ''}</b></p></div></div>
-    ${state.admin ? `<div class="admin"><b>Ações</b>
+    <p class="sub">${esc(t.category)} · ${fmtDate(t.date)} · ${S4 ? 'Super 4 (Ouro e Prata)' : `Sortudo · ${nR} rodadas`} · ${esc(t.sets || '')} · <b>${STATUS[t.status] || ''}</b></p></div></div>
+    ${state.admin && !S4 ? sortAdmin : ''}
+    ${state.admin && S4 ? `<div class="admin"><b>Ações</b>
       <button class="btn g sm" data-act="edit">Editar dados e inscritos</button>
       ${t.players.length >= 8 && t.players.length % 4 === 0 ? `<button class="btn g sm" data-act="draw">${t.groups?.length ? 'Sortear grupos de novo' : 'Sortear grupos'}</button>` : '<span class="hint">Para sortear: nº de inscritos múltiplo de 4 (mín. 8)</span>'}
       ${t.groups?.length ? `<button class="btn g sm" data-act="ko">${t.ko ? 'Refazer mata-mata' : 'Gerar mata-mata'}</button>` : ''}
       ${t.ko ? `<button class="btn g sm" data-act="close">${t.status === 'encerrado' ? 'Reabrir' : 'Encerrar campeonato'}</button>` : ''}
       <button class="btn danger sm" data-act="del">Excluir</button></div>` : ''}
-    <div class="tabs" role="tablist">${tabs.map(([k, l, c]) => `<button class="tab ${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}${c != null ? ` <small>(${c})</small>` : ''}</button>`).join('')}</div>
+    <div class="tabs" role="tablist" ${tabs.length === 3 ? 'style="grid-template-columns:repeat(3,minmax(0,1fr))"' : ''}>${tabs.map(([k, l, c]) => `<button class="tab ${state.tab === k ? 'on' : ''}" data-tab="${k}">${l}${c != null ? ` <small>(${c})</small>` : ''}</button>`).join('')}</div>
     ${body}`;
+}
+function tabRodadas(t) {
+  const rs = t.rounds || [];
+  if (!rs.length) return `<div class="empty">Nenhuma rodada sorteada ainda.${state.admin ? '<br>Toque em “Sortear rodada 1” lá em cima.' : ''}</div>`;
+  const pn = id => esc(pname(t, id));
+  return `<p class="legend"><span>Cada jogador soma os games que fez na rodada</span><span>Quem fica de fora ganha ${BYE_PTS} games</span></p>
+  <div class="groups">${rs.map((rd, ri) => ({ rd, ri })).reverse().map(({ rd, ri }) => `<section class="gcard"><div class="ghead"><h3>Rodada ${ri + 1}</h3>
+    <span class="court">${(rd.games || []).filter(scored).length}/${(rd.games || []).length} jogos</span></div>
+    ${(rd.games || []).map((m, gi) => {
+      const done = scored(m), wa = done && +m.sa > +m.sb, wb = done && +m.sb > +m.sa;
+      const score = state.admin
+        ? `<span class="sc"><input id="r-${ri}-${gi}-a" inputmode="numeric" data-rs="${ri}-${gi}-a" value="${m.sa ?? ''}" aria-label="games dupla 1">×<input id="r-${ri}-${gi}-b" inputmode="numeric" data-rs="${ri}-${gi}-b" value="${m.sb ?? ''}" aria-label="games dupla 2"></span>`
+        : `<span class="sc">${done ? `${esc(m.sa)} × ${esc(m.sb)}` : '<span class="tbd">×</span>'}</span>`;
+      return `<div class="hint" style="margin-top:6px">${esc(m.court || '')}</div><div class="game" style="border-top:0;padding-top:2px"><span class="${wa ? 'win' : ''}">${pn(m.a[0])} / ${pn(m.a[1])}</span>${score}<span class="r ${wb ? 'win' : ''}">${pn(m.b[0])} / ${pn(m.b[1])}</span></div>`;
+    }).join('')}
+    ${(rd.bye || []).length ? `<p class="hint" style="border-top:1px solid var(--line);padding-top:8px;margin-bottom:0">De fora (+${BYE_PTS} games): ${rd.bye.map(pn).join(', ')}</p>` : ''}
+  </section>`).join('')}</div>`;
+}
+function tabClass(t) {
+  const nR = t.nRounds || 5, rs = t.rounds || [];
+  if (!rs.length) return '<div class="empty">A classificação aparece depois da primeira rodada.</div>';
+  const tb = sortudoTable(t), P = pointsOf(t), cols = Array.from({ length: Math.max(nR, rs.length) }, (_, i) => i);
+  return `${t.status !== 'encerrado' ? '<p class="hint">Parcial: os pontos entram no ranking quando o campeonato for encerrado.</p>' : ''}
+    <div class="tbl scroll"><table><thead><tr><th>Pos.</th><th>Jogador(a)</th>${cols.map(i => `<th>R${i + 1}</th>`).join('')}<th>Games</th><th>Saldo</th><th>Ranking</th></tr></thead><tbody>
+    ${tb.map((r, i) => `<tr class="${i < 3 ? 'top p' + (i + 1) : ''}"><td class="pos">${i + 1}º</td><td>${esc(pname(t, r.id))}</td>
+      ${cols.map(c => `<td>${r.r[c] == null ? '<span class="tbd">–</span>' : r.f[c] ? `<span title="De fora">${r.r[c]}*</span>` : r.r[c]}</td>`).join('')}
+      <td class="bigpts">${r.pts}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td><td>${P[r.id] ? P[r.id].total : 0}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="hint">* rodada de fora (+${BYE_PTS} games). Desempate: saldo de games, depois vitórias. Ranking: 1º = Campeão, 2º = Vice, 3º–4º = Semifinal, 5º–8º = Quartas, 9º–16º = Oitavas (tabela Ouro), + participação.</p>`;
 }
 function tabInscritos(t) {
   if (!t.players.length) return '<div class="empty">Nenhum inscrito ainda.</div>';
@@ -597,8 +706,12 @@ function editTournament(t) {
     <label>Nome<input name="name" required value="${esc(t.name)}" placeholder="Ex.: Etapa 1 – Janeiro"></label>
     <div class="row"><label style="flex:1">Categoria<select name="category">${cats.map(c => `<option ${c === t.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
     <label style="flex:1">Data<input type="date" name="date" required value="${esc(t.date)}"></label></div>
+    <div class="row"><label style="flex:2">Formato do campeonato<select name="format">
+      <option value="super4" ${!isSort(t) ? 'selected' : ''}>Super 4 (grupos + mata-mata Ouro e Prata)</option>
+      <option value="sortudo" ${isSort(t) ? 'selected' : ''}>Sortudo (duplas sorteadas a cada rodada)</option></select></label>
+    <label style="flex:1" id="nr-wrap">Rodadas<input type="number" min="1" max="20" name="nRounds" value="${t.nRounds || 5}"></label></div>
     <label>Formato do jogo<input name="sets" value="${esc(t.sets)}"></label>
-    <label>Inscritos <span class="hint">Um nome por linha. Para cabeça de chave, escreva C1 ou C2 no fim. Ex.: “Danilo China C1”. Total múltiplo de 4.</span>
+    <label>Inscritos <span class="hint" id="p-hint"></span>
     <textarea name="players" placeholder="Rafael Lima C1&#10;Bruno Castro C2&#10;Diego Alves">${esc(list)}</textarea></label>
     <p class="hint" id="pcount"></p>`, form => {
     const fd = new FormData(form);
@@ -612,15 +725,26 @@ function editTournament(t) {
       players.push({ id: old ? old.id : uid(), name, seed });
     }
     const sameSet = players.length === t.players.length && players.every(p => t.players.some(o => o.id === p.id));
-    const nt = { ...t, name: fd.get('name').trim(), category: fd.get('category'), date: fd.get('date'), sets: fd.get('sets').trim(), players };
-    if (!sameSet && t.groups?.length) { nt.groups = []; nt.ko = null; nt.status = 'inscricoes'; }
+    const format = fd.get('format') === 'sortudo' ? 'sortudo' : 'super4';
+    const nt = { ...t, name: fd.get('name').trim(), category: fd.get('category'), date: fd.get('date'), sets: fd.get('sets').trim(), players,
+      format, nRounds: Math.max(1, Math.min(20, parseInt(fd.get('nRounds'), 10) || 5)) };
+    const changedFormat = format !== (t.format === 'sortudo' ? 'sortudo' : 'super4');
+    if (changedFormat || (!sameSet && t.groups?.length && format === 'super4')) { nt.groups = []; nt.ko = null; nt.rounds = []; nt.status = 'inscricoes'; }
     Store.saveT(nt);
     if (isNew) go('t-' + nt.id);
     toast('Campeonato salvo');
   });
-  const ta = dlg.querySelector('textarea'), pc = $('#pcount');
-  const upd = () => { const n = ta.value.split('\n').filter(s => s.trim()).length; pc.textContent = n + ' inscritos' + (n % 4 ? ' · faltam ' + (4 - n % 4) + ' para fechar grupos de 4' : ' · ' + n / 4 + ' grupos') + (t.groups?.length ? ' · mudar a lista apaga os grupos já sorteados' : ''); };
-  ta.oninput = upd; upd();
+  const ta = dlg.querySelector('textarea'), pc = $('#pcount'), fsel = dlg.querySelector('[name=format]');
+  const upd = () => {
+    const n = ta.value.split('\n').filter(s => s.trim()).length, so = fsel.value === 'sortudo';
+    $('#nr-wrap').style.display = so ? '' : 'none';
+    $('#p-hint').textContent = so ? 'Um nome por linha. Qualquer quantidade (mín. 4): quem sobrar fica de fora na rodada e ganha ' + BYE_PTS + ' games.'
+      : 'Um nome por linha. Para cabeça de chave, escreva C1 ou C2 no fim. Ex.: “Danilo China C1”. Total múltiplo de 4.';
+    pc.textContent = n + ' inscritos' + (so ? (n % 4 ? ' · ' + (n % 4) + ' de fora por rodada' : ' · ' + n / 4 + ' jogos por rodada')
+      : (n % 4 ? ' · faltam ' + (4 - n % 4) + ' para fechar grupos de 4' : ' · ' + n / 4 + ' grupos') + (t.groups?.length ? ' · mudar a lista apaga os grupos já sorteados' : ''));
+    if (so !== isSort(t) && (t.groups?.length || t.rounds?.length)) pc.textContent += ' · trocar o formato apaga o que já foi sorteado';
+  };
+  ta.oninput = upd; fsel.onchange = upd; upd();
 }
 function editSettings() {
   const S = settings();
@@ -688,6 +812,25 @@ function act(a) {
     const msg = (pend ? `Ainda há ${pend} grupo(s) com jogos sem placar. ` : '') + (t.ko ? 'Refazer apaga os placares do mata-mata. ' : '') + 'Gerar o mata-mata agora?';
     return pend || t.ko ? ask(msg, doIt, 'Gerar') : doIt();
   }
+  if (a === 'round') {
+    const rs = t.rounds || [], last = rs[rs.length - 1];
+    const pend = last ? (last.games || []).filter(m => !scored(m)).length : 0;
+    const doIt = () => { const nt = structuredClone(t); drawRound(nt); state.tab = 'rodadas'; Store.saveT(nt); toast('Rodada ' + nt.rounds.length + ' sorteada'); };
+    return pend ? ask(`A rodada ${rs.length} ainda tem ${pend} jogo(s) sem placar. Sortear a próxima mesmo assim?`, doIt, 'Sortear') : doIt();
+  }
+  if (a === 'reround') {
+    return ask(`Sortear a rodada ${t.rounds.length} de novo? As duplas atuais desta rodada serão trocadas.`, () => {
+      const nt = structuredClone(t); nt.rounds.pop(); drawRound(nt); state.tab = 'rodadas'; Store.saveT(nt); toast('Rodada sorteada de novo');
+    }, 'Sortear');
+  }
+  if (a === 'close' && isSort(t)) {
+    const nt = structuredClone(t);
+    if (t.status === 'encerrado') { nt.status = 'rodadas'; Store.saveT(nt); return toast('Campeonato reaberto'); }
+    const pend = (t.rounds || []).reduce((n, rd) => n + (rd.games || []).filter(m => !scored(m)).length, 0);
+    const doIt = () => { nt.status = 'encerrado'; state.tab = 'classificacao'; Store.saveT(nt); toast('Campeonato encerrado: pontos no ranking'); };
+    const miss = (t.nRounds || 5) - (t.rounds || []).length;
+    return pend || miss > 0 ? ask((miss > 0 ? `Foram ${t.rounds.length} de ${t.nRounds || 5} rodadas. ` : '') + (pend ? `Há ${pend} jogo(s) sem placar. ` : '') + 'Encerrar mesmo assim?', doIt, 'Encerrar') : doIt();
+  }
   if (a === 'close') {
     const nt = structuredClone(t);
     if (t.status === 'encerrado') { nt.status = 'mata'; Store.saveT(nt); return toast('Campeonato reaberto'); }
@@ -704,7 +847,7 @@ function route() {
   if (h === 'ranking') state.view = 'ranking';
   else if (h.startsWith('t-')) {
     const id = h.slice(2);
-    if (state.tid !== id || state.view !== 't') { const t = DB.tournaments[id]; state.tab = !t ? 'inscritos' : ({ inscricoes: 'inscritos', grupos: 'grupos', mata: 'mata', encerrado: 'resultados' }[t.status] || 'inscritos'); }
+    if (state.tid !== id || state.view !== 't') state.tab = defaultTab(DB.tournaments[id]);
     state.view = 't'; state.tid = id;
   }
   else state.view = 'home';
@@ -745,6 +888,10 @@ document.addEventListener('change', e => {
     const before = bracket(nt.ko[ch].duplas.length, getT().ko[ch].scores), after = bracket(nt.ko[ch].duplas.length, sc);
     after.forEach((rd, r) => rd.forEach((m, i) => { const b0 = before[r][i]; if (r > 0 && (b0.a !== m.a || b0.b !== m.b)) delete sc[r + '-' + i]; }));
     Store.saveT(nt);
+  } else if (el.dataset.rs) {
+    const [ri, gi, s] = el.dataset.rs.split('-'); const nt = structuredClone(getT());
+    const v = el.value.trim() === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
+    nt.rounds[ri].games[gi][s === 'a' ? 'sa' : 'sb'] = v; Store.saveT(nt);
   } else if (el.dataset.court) {
     const nt = structuredClone(getT()); nt.groups[el.dataset.court].court = el.value.trim(); Store.saveT(nt);
   }
