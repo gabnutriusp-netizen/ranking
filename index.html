@@ -640,7 +640,7 @@ function viewT() {
       <button class="btn danger sm" data-act="del">Excluir</button></div>`;
   return `<div class="row" style="justify-content:space-between"><button class="link" data-go="">← Voltar</button><button class="btn g sm" data-go="tv-${esc(t.id)}">📺 Modo TV</button></div>
     <div class="hero" style="margin-bottom:0"><div><h1 style="font-size:clamp(28px,5vw,40px)">${esc(t.name)}</h1>
-    <p class="sub">${esc(t.category)} · ${fmtDate(t.date)} · ${FUT ? 'Futevôlei · duplas fixas' : S4 ? 'Super 4 (Ouro e Prata)' : `Sortudo · ${nR} rodadas`} · ${esc(t.sets || '')} · <b>${STATUS[t.status] || ''}</b></p></div></div>
+    <p class="sub">${esc(t.category)} · ${fmtDate(t.date)} · ${FUT ? 'Futevôlei · duplas fixas' : S4 ? (t.noPrata ? 'Super 4 (só Chave Ouro)' : 'Super 4 (Ouro e Prata)') : `Sortudo · ${nR} rodadas`} · ${esc(t.sets || '')} · <b>${STATUS[t.status] || ''}</b></p></div></div>
     ${state.admin && !S4 ? sortAdmin : ''}
     ${state.admin && S4 ? `<div class="admin"><b>Ações</b>
       <button class="btn g sm" data-act="edit">Editar dados e inscritos</button>
@@ -786,7 +786,7 @@ function tabFutGrupos(t) {
 function tabGrupos(t) {
   if (!t.groups?.length) return `<div class="empty">Os grupos ainda não foram sorteados.</div>`;
   if (isFut(t)) return tabFutGrupos(t);
-  return `<p class="legend"><span><span class="medal mg"></span>1º e 2º vão para a chave Ouro</span><span><span class="medal ms"></span>3º e 4º vão para a chave Prata</span><span>J jogos · V vitórias · SS saldo de sets · SG saldo de games</span></p>
+  return `<p class="legend"><span><span class="medal mg"></span>1º e 2º vão para a chave Ouro</span><span>${t.noPrata ? '3º e 4º são eliminados' : '<span class="medal ms"></span>3º e 4º vão para a chave Prata'}</span><span>J jogos · V vitórias · SS saldo de sets · SG saldo de games</span></p>
   <div class="groups">${t.groups.map((g, gi) => {
     const st = standings(t, g);
     const pn = i => `${esc(pname(t, g.p[i]))}`;
@@ -938,6 +938,9 @@ function editTournament(t) {
       <option value="sortudo" ${isSort(t) ? 'selected' : ''}>Sortudo (duplas sorteadas a cada rodada)</option>
       <option value="futevolei" ${isFut(t) ? 'selected' : ''}>Futevôlei (duplas fixas, grupos + mata-mata)</option></select></label>
     <label style="flex:1" id="nr-wrap">Rodadas<input type="number" min="1" max="20" name="nRounds" value="${t.nRounds || 5}"></label></div>
+    <label id="pr-wrap">Quem passa dos grupos<select name="prata">
+      <option value="sim" ${!t.noPrata ? 'selected' : ''}>1º e 2º para a Ouro · 3º e 4º para a Prata</option>
+      <option value="nao" ${t.noPrata ? 'selected' : ''}>Só 1º e 2º (Chave Ouro) · 3º e 4º eliminados</option></select></label>
     <label>Formato do jogo<input name="sets" value="${esc(t.sets)}"></label>
     <label>Inscritos <span class="hint" id="p-hint"></span>
     <textarea name="players" placeholder="Rafael Lima C1&#10;Bruno Castro C2&#10;Diego Alves">${esc(list)}</textarea></label>
@@ -969,7 +972,10 @@ function editTournament(t) {
       format, nRounds: Math.max(1, Math.min(20, parseInt(fd.get('nRounds'), 10) || 5)) };
     if (FUT) nt.teams = teams; else delete nt.teams;
     const changedFormat = format !== fmtOf(t.format);
+    if (format === 'super4') nt.noPrata = fd.get('prata') === 'nao'; else delete nt.noPrata;
     if (changedFormat || (!sameSet && t.groups?.length && format !== 'sortudo')) { nt.groups = []; nt.ko = null; nt.rounds = []; nt.status = 'inscricoes'; }
+    // mudou Ouro/Prata depois do mata-mata gerado: volta para os grupos para gerar de novo
+    else if (format === 'super4' && t.ko && !!nt.noPrata !== !!t.noPrata) { nt.ko = null; nt.status = 'grupos'; }
     Store.saveT(nt);
     if (isNew) go('t-' + nt.id);
     toast('Campeonato salvo');
@@ -986,6 +992,7 @@ function editTournament(t) {
       lastFut = fu;
     }
     $('#nr-wrap').style.display = so ? '' : 'none';
+    $('#pr-wrap').style.display = so || fu ? 'none' : '';
     $('#p-hint').textContent = fu ? 'Uma dupla por linha, com uma barra entre os nomes. Ex.: “Rafael Lima / Bruno Castro”. Para cabeça de chave, escreva C1 no fim. Mínimo 3 duplas.'
       : so ? 'Um nome por linha. Qualquer quantidade (mín. 4): quem sobrar fica de fora na rodada e ganha ' + BYE_PTS + ' games.'
       : 'Um nome por linha. Para cabeça de chave, escreva C1 ou C2 no fim. Ex.: “Danilo China C1”. Total múltiplo de 4.';
@@ -1061,7 +1068,7 @@ function act(a) {
   }
   if (a === 'ko') {
     const pend = t.groups.filter(g => !groupDone(g)).length;
-    const doIt = () => { const nt = structuredClone(t); nt.ko = isFut(nt) ? { ouro: { duplas: futKO(nt), scores: {} } } : { ouro: { duplas: makeDuplas(nt, 0, 1), scores: {} }, prata: { duplas: makeDuplas(nt, 2, 3), scores: {} } }; nt.status = 'mata'; state.tab = 'mata'; Store.saveT(nt); toast('Mata-mata gerado'); };
+    const doIt = () => { const nt = structuredClone(t); nt.ko = isFut(nt) ? { ouro: { duplas: futKO(nt), scores: {} } } : nt.noPrata ? { ouro: { duplas: makeDuplas(nt, 0, 1), scores: {} } } : { ouro: { duplas: makeDuplas(nt, 0, 1), scores: {} }, prata: { duplas: makeDuplas(nt, 2, 3), scores: {} } }; nt.status = 'mata'; state.tab = 'mata'; Store.saveT(nt); toast('Mata-mata gerado'); };
     const msg = (pend ? `Ainda há ${pend} grupo(s) com jogos sem placar. ` : '') + (t.ko ? 'Refazer apaga os placares do mata-mata. ' : '') + 'Gerar o mata-mata agora?';
     return pend || t.ko ? ask(msg, doIt, 'Gerar') : doIt();
   }
