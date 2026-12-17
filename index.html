@@ -141,6 +141,47 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px;text-al
 .toast.on{opacity:1}
 @media(max-width:600px){.logo{height:30px}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:14px}.hide-m{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ===== Modo TV ===== */
+body.tv header,body.tv footer,body.tv .demo{display:none!important}
+body.tv main{max-width:none;padding:2vh 2.5vw}
+.tvwrap{font-size:clamp(14px,min(1.45vw,2.05vh),52px);min-height:95vh;display:flex;flex-direction:column;gap:1em}
+.tvtop{display:flex;align-items:center;gap:1.2em;border-bottom:.15em solid var(--red);padding-bottom:.6em;flex-wrap:wrap}
+.tvtop img{height:2.4em;width:auto}
+.tvtop h1{font-size:2.3em}
+.tvtop p{margin:.15em 0 0;color:var(--mute);font-size:1.15em}
+.tvtop p b{color:var(--red)}
+.tvdots{margin-left:auto;display:flex;gap:.45em}
+.tvdots i{width:.65em;height:.65em;border-radius:50%;background:var(--line)}
+.tvdots i.on{background:var(--red)}
+.tvbody{flex:1}
+.tvgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1em}
+.tvgrid.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tvcard{background:var(--card);border:1px solid var(--line);border-radius:.6em;padding:.7em 1em}
+.tvcard h3{font-size:1.45em;margin-bottom:.25em;display:flex;justify-content:space-between;gap:.5em}
+.tvcard h3 small{font-family:Barlow;font-size:.6em;color:var(--red);font-weight:700}
+.tvt{width:100%;border-collapse:collapse;font-size:1.15em}
+.tvt th{font-size:.65em;color:var(--mute);padding:.3em .4em;text-align:center;border-bottom:1px solid var(--line)}
+.tvt td{padding:.32em .4em;border-bottom:1px solid var(--line);text-align:center}
+.tvt tr:last-child td{border-bottom:0}
+.tvt td:nth-child(2),.tvt th:nth-child(2){text-align:left}
+.tvt .pos{font-size:1.15em}
+.tvt .big{font-family:"Barlow Condensed";font-size:1.35em;font-weight:700}
+.tvgame{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.6em;align-items:center;font-size:1.25em}
+.tvgame .r{text-align:right}
+.tvgame .s{font-family:"Barlow Condensed";font-size:1.9em;font-weight:700;white-space:nowrap}
+.tvbye{margin-top:1em;font-size:1.15em;color:var(--mute)}
+.tvlist{columns:4 11em;font-size:1.35em;line-height:1.7}
+.tvempty{font-size:2em;color:var(--mute);text-align:center;padding:20vh 0}
+.tvctl{position:fixed;right:1.2vw;bottom:1.2vh;display:flex;gap:.5em;opacity:.3;z-index:5}
+.tvctl:hover,.tvctl:focus-within{opacity:1}
+body.tv .sec{font-size:1.5em;margin:0 0 .5em}
+body.tv .brk-wrap{padding:.8em;margin:0}
+body.tv .brk{gap:1em}
+body.tv .col{min-width:11em;gap:.8em}
+body.tv .col h4{font-size:.75em}
+body.tv .side{font-size:1.05em;min-height:2.7em;padding:.35em .6em}
+body.tv .side .s{font-size:1.6em}
 </style>
 </head>
 <body>
@@ -488,7 +529,7 @@ function viewHome() {
   const live = list.filter(t => t.status !== 'encerrado'), done = list.filter(t => t.status === 'encerrado');
   const sec = (title, arr) => arr.length ? `<div class="sec">${title} <span class="cnt">${arr.length}</span></div><div class="grid">${arr.map(card).join('')}</div>` : '';
   return `<div class="hero"><div><h1>Campeonatos</h1><p class="sub">Super 4 · Sortudo · Beach Tennis</p></div>
-    <div class="row">${state.admin ? '<button class="btn" data-act="new">+ Novo campeonato</button>' : ''}
+    <div class="row">${state.admin ? '<button class="btn" data-act="new">+ Novo campeonato</button>' : ''}<button class="btn g" data-go="tv">📺 Modo TV</button>
     <select id="f-month" aria-label="Mês"><option value="todos">Todos os meses</option>${months.map(m => `<option value="${m}" ${m === state.month ? 'selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></div></div>
     ${list.length ? sec('Em andamento', live) + sec('Encerrados', done) : `<div class="empty">Nenhum campeonato ainda.${state.admin ? '<br><br><button class="btn" data-act="new">Criar o primeiro</button>' : ''}</div>`}
     ${state.admin ? adminBar() : ''}`;
@@ -528,7 +569,7 @@ function viewT() {
       ${lastEmpty && t.status !== 'encerrado' ? `<button class="btn g sm" data-act="reround">Sortear rodada ${rs.length} de novo</button>` : ''}
       ${rs.length ? `<button class="btn g sm" data-act="close">${t.status === 'encerrado' ? 'Reabrir' : 'Encerrar campeonato'}</button>` : ''}
       <button class="btn danger sm" data-act="del">Excluir</button></div>`;
-  return `<button class="link" data-go="">← Voltar</button>
+  return `<div class="row" style="justify-content:space-between"><button class="link" data-go="">← Voltar</button><button class="btn g sm" data-go="tv-${esc(t.id)}">📺 Modo TV</button></div>
     <div class="hero" style="margin-bottom:0"><div><h1 style="font-size:clamp(28px,5vw,40px)">${esc(t.name)}</h1>
     <p class="sub">${esc(t.category)} · ${fmtDate(t.date)} · ${S4 ? 'Super 4 (Ouro e Prata)' : `Sortudo · ${nR} rodadas`} · ${esc(t.sets || '')} · <b>${STATUS[t.status] || ''}</b></p></div></div>
     ${state.admin && !S4 ? sortAdmin : ''}
@@ -570,6 +611,59 @@ function tabClass(t) {
     </tbody></table></div>
     <p class="hint">* rodada de fora (+${BYE_PTS} games). Desempate: saldo de games, depois vitórias.</p>`;
 }
+/* ============ Modo TV ============ */
+const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+const tvPlayers = t => `<div class="tvlist">${t.players.map(p => `<div>${esc(p.name)}</div>`).join('')}</div>`;
+function tvGroups(t, page) {
+  return `<div class="tvgrid">${page.map(({ g }) => `<div class="tvcard"><h3>${esc(g.name)} <small>${esc(g.court || '')}</small></h3>
+    <table class="tvt"><thead><tr><th>Pos.</th><th>Jogador(a)</th><th>J</th><th>V</th><th>SG</th></tr></thead><tbody>
+    ${standings(t, g).map((r, i) => `<tr class="${i < 2 ? 'q1' : 'q2'}"><td class="pos">${i + 1}º</td><td>${esc(pname(t, r.id))}</td><td>${r.j}</td><td class="big">${r.v}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td></tr>`).join('')}
+    </tbody></table></div>`).join('')}</div>`;
+}
+function tvGames(t, games, bye) {
+  const pn = id => esc(pname(t, id));
+  return `<div class="tvgrid ${games.length > 4 ? 'g3' : ''}">${games.map(m => {
+    const done = scored(m), wa = done && +m.sa > +m.sb, wb = done && +m.sb > +m.sa;
+    return `<div class="tvcard"><h3><small>${esc(m.court || '')}</small></h3><div class="tvgame">
+      <span class="${wa ? 'win' : ''}">${pn(m.a[0])}<br>${pn(m.a[1])}</span>
+      <span class="s">${done ? esc(m.sa) + ' × ' + esc(m.sb) : '<span class="tbd">×</span>'}</span>
+      <span class="r ${wb ? 'win' : ''}">${pn(m.b[0])}<br>${pn(m.b[1])}</span></div></div>`;
+  }).join('')}</div>${(bye || []).length ? `<p class="tvbye">De fora nesta rodada (+${BYE_PTS} games): ${bye.map(pn).join(', ')}</p>` : ''}`;
+}
+function tvSortTable(t, page) {
+  return `<div class="tvcard"><table class="tvt"><thead><tr><th>Pos.</th><th>Jogador(a)</th><th>Games</th><th>Saldo</th><th>Vitórias</th></tr></thead><tbody>
+    ${page.map(({ r, i }) => `<tr class="${i < 3 ? 'top p' + (i + 1) : ''}"><td class="pos">${i + 1}º</td><td>${esc(pname(t, r.id))}</td><td class="big">${r.pts}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td><td>${r.v}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function tvSlides(t) {
+  const S = [], add = (sub, html) => S.push({ t, sub, html });
+  if (isSort(t)) {
+    const rs = t.rounds || [];
+    if (!rs.length) return add('Inscritos', tvPlayers(t)), S;
+    const ri = rs.length - 1, rd = rs[ri];
+    chunk(rd.games || [], 6).forEach((g, k) => add(`Rodada ${ri + 1} de ${t.nRounds || 5}`, tvGames(t, g, k === 0 ? rd.bye : [])));
+    chunk(sortudoTable(t).map((r, i) => ({ r, i })), 10).forEach(p => add('Classificação', tvSortTable(t, p)));
+    return S;
+  }
+  if (!t.groups?.length) return add('Inscritos', tvPlayers(t)), S;
+  if (!t.ko) chunk(t.groups.map((g, gi) => ({ g, gi })), 4).forEach(p => add('Fase de grupos', tvGroups(t, p)));
+  else ['ouro', 'prata'].forEach(ch => { if (t.ko[ch]?.duplas?.length >= 2) add('Chave ' + (ch === 'ouro' ? 'Ouro' : 'Prata'), tabMata({ ...t, ko: { [ch]: t.ko[ch] } })); });
+  return S;
+}
+function viewTV() {
+  let ts;
+  if (state.tvId) ts = [DB.tournaments[state.tvId]].filter(Boolean);
+  else { const all = sortedT(), live = all.filter(t => t.status !== 'encerrado'); ts = live.length ? live : all.slice(0, 1); }
+  const adm = state.admin; state.admin = false;
+  let slides; try { slides = ts.flatMap(tvSlides); } finally { state.admin = adm; }
+  const ctl = `<div class="tvctl"><button class="btn g sm" data-act="fs">Tela cheia</button><button class="btn g sm" data-go="${state.tvId ? 't-' + esc(state.tvId) : ''}">Sair</button></div>`;
+  if (!slides.length) return `<div class="tvwrap"><div class="tvtop"><img src="logo.png" alt=""></div><div class="tvempty">Nenhum campeonato em andamento</div>${ctl}</div>`;
+  const i = state.tvSlide % slides.length, s = slides[i];
+  return `<div class="tvwrap"><div class="tvtop"><img src="logo.png" alt="Gabriel Souza Performance"><div><h1>${esc(s.t.name)}</h1><p>${esc(s.t.category)} · <b>${esc(s.sub)}</b></p></div>
+    ${slides.length > 1 ? `<div class="tvdots">${slides.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>` : ''}</div>
+    <div class="tvbody">${s.html}</div>${ctl}</div>`;
+}
+
 function tabInscritos(t) {
   if (!t.players.length) return '<div class="empty">Nenhum inscrito ainda.</div>';
   const pl = t.players.slice().sort((a, b) => (a.seed || 'Z').localeCompare(b.seed || 'Z') || a.name.localeCompare(b.name));
@@ -797,6 +891,7 @@ function login() {
 /* ============ ações do organizador ============ */
 function act(a) {
   const t = getT();
+  if (a === 'fs') { const d = document.documentElement; try { (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen()).catch(() => {}); } catch (e) {} return; }
   if (a === 'new') return editTournament();
   if (a === 'edit') return editTournament(t);
   if (a === 'settings') return editSettings();
@@ -844,7 +939,12 @@ function act(a) {
 function go(h) { if (location.hash.slice(1) === h) route(); else location.hash = h; }
 function route() {
   const h = location.hash.slice(1);
-  if (h === 'ranking') state.view = 'ranking';
+  clearInterval(state.tvTimer);
+  if (h === 'tv' || h.startsWith('tv-')) {
+    state.view = 'tv'; state.tvId = h.startsWith('tv-') ? h.slice(3) : null; state.tvSlide = 0;
+    state.tvTimer = setInterval(() => { state.tvSlide++; render(); }, 12000);
+  }
+  else if (h === 'ranking') state.view = 'ranking';
   else if (h.startsWith('t-')) {
     const id = h.slice(2);
     if (state.tid !== id || state.view !== 't') state.tab = defaultTab(DB.tournaments[id]);
@@ -860,7 +960,8 @@ function render() {
   $('#nav-home').classList.toggle('on', state.view === 'home' || state.view === 't');
   $('#nav-rank').classList.toggle('on', state.view === 'ranking');
   $('#btn-lock').classList.toggle('on', state.admin);
-  $('#app').innerHTML = state.view === 'ranking' ? viewRanking() : state.view === 't' ? viewT() : viewHome();
+  document.body.classList.toggle('tv', state.view === 'tv');
+  $('#app').innerHTML = state.view === 'tv' ? viewTV() : state.view === 'ranking' ? viewRanking() : state.view === 't' ? viewT() : viewHome();
   if (focus) { const el = document.getElementById(focus); if (el && el.closest('#app')) { el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
 }
 
@@ -899,6 +1000,12 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => { if (e.target.id === 'r-q') { state.q = e.target.value; render(); } });
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.key; if (k) e.target.open ? state.open.add(k) : state.open.delete(k); }, true);
 window.addEventListener('hashchange', route);
+// No Modo TV, setas do teclado/controle trocam a tela na hora
+document.addEventListener('keydown', e => {
+  if (state.view !== 'tv') return;
+  if (e.key === 'ArrowRight') { state.tvSlide++; render(); }
+  else if (e.key === 'ArrowLeft') { state.tvSlide = Math.max(0, state.tvSlide - 1); render(); }
+});
 $('#btn-lock').onclick = () => state.admin ? ask('Sair da área do organizador?', () => Store.logout(), 'Sair') : login();
 $('#btn-theme').onclick = () => { const n = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = n; try { localStorage.setItem('gs-theme', n); } catch (e) {} };
 try { const th = localStorage.getItem('gs-theme'); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
