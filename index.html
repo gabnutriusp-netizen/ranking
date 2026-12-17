@@ -561,14 +561,14 @@ function tabRodadas(t) {
 function tabClass(t) {
   const nR = t.nRounds || 5, rs = t.rounds || [];
   if (!rs.length) return '<div class="empty">A classificação aparece depois da primeira rodada.</div>';
-  const tb = sortudoTable(t), P = pointsOf(t), cols = Array.from({ length: Math.max(nR, rs.length) }, (_, i) => i);
-  return `${t.status !== 'encerrado' ? '<p class="hint">Parcial: os pontos entram no ranking quando o campeonato for encerrado.</p>' : ''}
-    <div class="tbl scroll"><table><thead><tr><th>Pos.</th><th>Jogador(a)</th>${cols.map(i => `<th>R${i + 1}</th>`).join('')}<th>Games</th><th>Saldo</th><th>Ranking</th></tr></thead><tbody>
+  const tb = sortudoTable(t), cols = Array.from({ length: Math.max(nR, rs.length) }, (_, i) => i);
+  return `${t.status !== 'encerrado' ? '<p class="hint">Classificação parcial.</p>' : ''}
+    <div class="tbl scroll"><table><thead><tr><th>Pos.</th><th>Jogador(a)</th>${cols.map(i => `<th>R${i + 1}</th>`).join('')}<th>Games</th><th>Saldo</th></tr></thead><tbody>
     ${tb.map((r, i) => `<tr class="${i < 3 ? 'top p' + (i + 1) : ''}"><td class="pos">${i + 1}º</td><td>${esc(pname(t, r.id))}</td>
       ${cols.map(c => `<td>${r.r[c] == null ? '<span class="tbd">–</span>' : r.f[c] ? `<span title="De fora">${r.r[c]}*</span>` : r.r[c]}</td>`).join('')}
-      <td class="bigpts">${r.pts}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td><td>${P[r.id] ? P[r.id].total : 0}</td></tr>`).join('')}
+      <td class="bigpts">${r.pts}</td><td>${r.sg > 0 ? '+' : ''}${r.sg}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="hint">* rodada de fora (+${BYE_PTS} games). Desempate: saldo de games, depois vitórias. Ranking: 1º = Campeão, 2º = Vice, 3º–4º = Semifinal, 5º–8º = Quartas, 9º–16º = Oitavas (tabela Ouro), + participação.</p>`;
+    <p class="hint">* rodada de fora (+${BYE_PTS} games). Desempate: saldo de games, depois vitórias.</p>`;
 }
 function tabInscritos(t) {
   if (!t.players.length) return '<div class="empty">Nenhum inscrito ainda.</div>';
