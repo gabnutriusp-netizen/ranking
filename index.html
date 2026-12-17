@@ -200,7 +200,7 @@ const state = { view: 'home', tid: null, tab: 'inscritos', month: 'todos', rankC
 let DB = { tournaments: {}, settings: null };
 const settings = () => {
   const s = DB.settings || {};
-  return { cats: s.cats?.length ? s.cats : DEFAULT_SETTINGS.cats, part: s.part ?? DEFAULT_SETTINGS.part,
+  return { cats: s.cats?.length ? s.cats : DEFAULT_SETTINGS.cats, part: s.part ?? DEFAULT_SETTINGS.part, pairing: s.pairing === 'cruzado' ? 'cruzado' : 'grupo',
     pts: { ouro: { ...DEFAULT_SETTINGS.pts.ouro, ...(s.pts?.ouro || {}) }, prata: { ...DEFAULT_SETTINGS.pts.prata, ...(s.pts?.prata || {}) } } };
 };
 
@@ -307,6 +307,13 @@ function drawGroups(t) {
 function makeDuplas(t, pa, pb) {
   const st = t.groups.map((g, gi) => standings(t, g).map(x => ({ ...x, gi })));
   const cmp = (x, y) => y.v - x.v || y.sg - x.sg || y.gp - x.gp;
+  // Padrão: 1º + 2º do MESMO grupo formam a dupla (Ouro); 3º + 4º (Prata).
+  // A melhor dupla (somando vitórias e saldo dos dois) fica como cabeça 1 da chave.
+  if (settings().pairing !== 'cruzado') {
+    return st.filter(s => s[pa] && s[pb])
+      .map(s => ({ a: s[pa].id, b: s[pb].id, v: s[pa].v + s[pb].v, sg: s[pa].sg + s[pb].sg, gp: s[pa].gp + s[pb].gp }))
+      .sort(cmp).map(d => ({ a: d.a, b: d.b }));
+  }
   const A = st.map(s => s[pa]).filter(Boolean).sort(cmp);
   const B = st.map(s => s[pb]).filter(Boolean).sort(cmp).reverse();
   for (let i = 0; i < A.length; i++) {
@@ -620,9 +627,13 @@ function editSettings() {
   modal(`<h2>Categorias e pontuação</h2>
     <label>Categorias <span class="hint">Uma por linha</span><textarea name="cats" style="min-height:110px">${esc(S.cats.join('\n'))}</textarea></label>
     ${['ouro', 'prata'].map(ch => `<b>Chave ${ch === 'ouro' ? 'Ouro' : 'Prata'}</b><div class="pts">${STAGES.map(([k, l]) => `<label>${l}<input type="number" min="0" name="${ch}-${k}" value="${S.pts[ch][k]}"></label>`).join('')}</div>`).join('')}
-    <label>Participação (todos ganham)<input type="number" min="0" name="part" value="${S.part}"></label>`, form => {
+    <label>Participação (todos ganham)<input type="number" min="0" name="part" value="${S.part}"></label>
+    <label>Duplas do mata-mata<select name="pairing">
+      <option value="grupo" ${S.pairing === 'grupo' ? 'selected' : ''}>1º + 2º do mesmo grupo (3º + 4º na Prata)</option>
+      <option value="cruzado" ${S.pairing === 'cruzado' ? 'selected' : ''}>Cruzado: 1º de um grupo + 2º de outro</option>
+    </select></label>`, form => {
     const fd = new FormData(form);
-    const s = { cats: fd.get('cats').split('\n').map(x => x.trim()).filter(Boolean), part: +fd.get('part') || 0, pts: { ouro: {}, prata: {} } };
+    const s = { cats: fd.get('cats').split('\n').map(x => x.trim()).filter(Boolean), part: +fd.get('part') || 0, pairing: fd.get('pairing'), pts: { ouro: {}, prata: {} } };
     ['ouro', 'prata'].forEach(ch => STAGES.forEach(([k]) => s.pts[ch][k] = +fd.get(ch + '-' + k) || 0));
     Store.saveSettings(s); toast('Pontuação salva');
   });
