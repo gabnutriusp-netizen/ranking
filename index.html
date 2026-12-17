@@ -207,7 +207,7 @@ body.tv .side .s{font-size:1.6em}
 </header>
 <div id="demo" class="demo" hidden>Modo demonstração: os dados ficam só neste aparelho. Para colocar online, siga o guia COMO-COLOCAR-ONLINE.</div>
 <main id="app"><p class="sub">Carregando…</p></main>
-<footer>Gabriel Souza Performance · Beach Tennis · Futevôlei<br>No iPhone: abra no Safari → Compartilhar → “Adicionar à Tela de Início”.</footer>
+<footer>Gabriel Souza Performance · Beach Tennis · Futevôlei · <b>versão 17/12 (grupos à mão)</b><br>No iPhone: abra no Safari → Compartilhar → “Adicionar à Tela de Início”.</footer>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
@@ -1226,7 +1226,12 @@ try { const th = localStorage.getItem('gs-theme'); if (th) document.documentElem
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#btn-install').hidden = false; });
 $('#btn-install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#btn-install').hidden = true; };
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  // procura versão nova toda vez que abre; quando chega, recarrega uma vez sozinho
+  const hadCtrl = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+}
 
 Store.init().then(route);
 }
